@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
@@ -113,6 +114,17 @@ public class GitHubBlogClient implements GitHubBlogWriter {
     var body = new HashMap<String, Object>();
     body.put("message", message);
     body.put("branch", gitHubConnection.getBranch());
+    var identity =
+        Map.of(
+            "name",
+            gitHubConnection.getGithubLogin(),
+            "email",
+            gitHubConnection.getGithubUserId()
+                + "+"
+                + gitHubConnection.getGithubLogin()
+                + "@users.noreply.github.com");
+    body.put("author", identity);
+    body.put("committer", identity);
     if (existing != null) body.put("sha", existing.sha());
     if (encoded != null) body.put("content", encoded);
     restClient

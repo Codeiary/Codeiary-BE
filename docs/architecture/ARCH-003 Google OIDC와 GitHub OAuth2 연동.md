@@ -72,3 +72,13 @@ GitHub App에는 `Metadata: Read`, `Contents: Read & Write`, `Repository creatio
 | 연동 해제 | DB 연결과 Spring Authorized Client 삭제; 원격 저장소는 유지 |
 
 GitHub OAuth 토큰은 Spring의 메모리 Authorized Client 저장소에 둔다. 자동 푸시는 별도의 GitHub App 설치 토큰을 사용하며, 앱 개인 키가 필요하다. 이 두 자격 증명은 OAuth Client Secret과도 다르다. 글 저장 후 아웃박스와 Redis Stream을 거쳐 GitHub에 반영하는 과정은 [ARCH-001](<ARCH-001 블로그 글 깃허브 자동화 설계.md>)에서 설명한다.
+
+### 자동 동기화 커밋 작성자
+
+글 생성·수정·삭제 및 파일 경로 변경 요청에는 연동된 GitHub 계정의 로그인명을 `author.name`과 `committer.name`으로 지정한다. 이메일은 숫자 사용자 ID와 로그인명으로 만든 `ID+USERNAME@users.noreply.github.com`을 사용하며, Codeiary 로그인 이메일이나 공개 연락 이메일을 사용하지 않는다.
+
+GitHub API 인증은 기존 앱 설치 토큰으로 처리한다. 작성자 정보는 GitHub OAuth로 확인해 저장한 `githubUserId`와 `githubLogin`을 사용하며, 프로필에 직접 입력한 GitHub 주소나 저장소 소유자 이름에서 가져오지 않는다. GitHub 아이디를 변경했다면 다시 연동해 저장된 로그인명을 갱신한다.
+
+변경 후 생성되는 커밋부터 적용하며 기존 커밋 이력은 수정하지 않는다. 같은 내용의 글은 기존처럼 새 커밋을 만들지 않는다.
+
+요청 필드는 [GitHub Contents API](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents), 비공개 이메일 형식은 [GitHub 이메일 주소 문서](https://docs.github.com/en/account-and-profile/reference/email-addresses-reference#your-noreply-email-address)를 따른다.
