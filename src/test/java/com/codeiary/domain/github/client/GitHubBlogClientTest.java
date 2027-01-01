@@ -16,6 +16,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -36,6 +38,7 @@ class GitHubBlogClientTest {
 
   @BeforeEach
   void setup() {
+    connection.connect("octocat");
     connection.connectRepository(10L, 20L, "octocat", "CodeiaryBlog", "master");
     when(tokens.token(10, 20)).thenReturn("installation-token");
   }
@@ -51,6 +54,10 @@ class GitHubBlogClientTest {
         .expect(requestTo(url))
         .andExpect(method(HttpMethod.PUT))
         .andExpect(jsonPath("$.message").value("한글 제목-create"))
+        .andExpect(jsonPath("$.author.name").value("octocat"))
+        .andExpect(jsonPath("$.author.email").value("123+octocat@users.noreply.github.com"))
+        .andExpect(jsonPath("$.committer.name").value("octocat"))
+        .andExpect(jsonPath("$.committer.email").value("123+octocat@users.noreply.github.com"))
         .andExpect(jsonPath("$.branch").value("master"))
         .andExpect(jsonPath("$.content").value(encoded()))
         .andExpect(jsonPath("$.sha").doesNotExist())
@@ -68,12 +75,16 @@ class GitHubBlogClientTest {
         .andExpect(method(HttpMethod.PUT))
         .andExpect(jsonPath("$.sha").value("old"))
         .andExpect(jsonPath("$.message").value("한글 제목-update"))
+        .andExpect(jsonPath("$.author.email").value("123+octocat@users.noreply.github.com"))
+        .andExpect(jsonPath("$.committer.email").value("123+octocat@users.noreply.github.com"))
         .andRespond(withStatus(HttpStatus.CONFLICT));
     expectFile("new");
     server
         .expect(requestTo(url))
         .andExpect(method(HttpMethod.PUT))
         .andExpect(jsonPath("$.sha").value("new"))
+        .andExpect(jsonPath("$.author.email").value("123+octocat@users.noreply.github.com"))
+        .andExpect(jsonPath("$.committer.email").value("123+octocat@users.noreply.github.com"))
         .andRespond(withSuccess());
     client.sync(content(EventType.UPDATED, markdown, path, List.of()));
     server.verify();
@@ -90,6 +101,8 @@ class GitHubBlogClientTest {
         .expect(requestTo(url))
         .andExpect(method(HttpMethod.PUT))
         .andExpect(jsonPath("$.message").value("한글 제목-update"))
+        .andExpect(jsonPath("$.author.email").value("123+octocat@users.noreply.github.com"))
+        .andExpect(jsonPath("$.committer.email").value("123+octocat@users.noreply.github.com"))
         .andRespond(withStatus(HttpStatus.CREATED));
     server
         .expect(requestTo(oldUrl + "?ref=master"))
@@ -101,6 +114,8 @@ class GitHubBlogClientTest {
         .expect(requestTo(oldUrl))
         .andExpect(method(HttpMethod.DELETE))
         .andExpect(jsonPath("$.message").value("한글 제목-update"))
+        .andExpect(jsonPath("$.author.email").value("123+octocat@users.noreply.github.com"))
+        .andExpect(jsonPath("$.committer.email").value("123+octocat@users.noreply.github.com"))
         .andExpect(jsonPath("$.sha").value("old"))
         .andRespond(withSuccess());
     server
@@ -119,6 +134,10 @@ class GitHubBlogClientTest {
         .andExpect(method(HttpMethod.DELETE))
         .andExpect(jsonPath("$.sha").value("old"))
         .andExpect(jsonPath("$.message").value("한글 제목-delete"))
+        .andExpect(jsonPath("$.author.name").value("octocat"))
+        .andExpect(jsonPath("$.author.email").value("123+octocat@users.noreply.github.com"))
+        .andExpect(jsonPath("$.committer.name").value("octocat"))
+        .andExpect(jsonPath("$.committer.email").value("123+octocat@users.noreply.github.com"))
         .andExpect(jsonPath("$.content").doesNotExist())
         .andRespond(withSuccess());
     client.sync(content(EventType.DELETED, null, null, List.of(path)));
@@ -160,6 +179,34 @@ class GitHubBlogClientTest {
               assertThat(error.getMessage())
                   .doesNotContain("private-upstream-data", "installation-token");
             });
+    server.verify();
+  }
+
+  @DisplayName("연동된 GitHub 계정마다 해당 사용자의 비공개 이메일로 커밋할 수 있다.")
+  @ParameterizedTest
+  @CsvSource({"456, another-user", "789, changed-login"})
+  void commitIdentityUsesConnectedGitHubAccount(long githubUserId, String login) {
+    // given
+    var otherConnection = GitHubConnection.create(UserFixture.createWithId(), githubUserId);
+    otherConnection.connect(login);
+    otherConnection.connectRepository(10L, 20L, "previous-owner", "CodeiaryBlog", "master");
+    String email = githubUserId + "+" + login + "@users.noreply.github.com";
+    server.expect(requestTo(url + "?ref=master")).andRespond(withStatus(HttpStatus.NOT_FOUND));
+    server
+        .expect(requestTo(url))
+        .andExpect(method(HttpMethod.PUT))
+        .andExpect(jsonPath("$.author.name").value(login))
+        .andExpect(jsonPath("$.author.email").value(email))
+        .andExpect(jsonPath("$.committer.name").value(login))
+        .andExpect(jsonPath("$.committer.email").value(email))
+        .andRespond(withStatus(HttpStatus.CREATED));
+
+    // when
+    client.sync(
+        new GitHubBlogSyncContent(
+            otherConnection, "한글 제목", EventType.CREATED, markdown, path, List.of()));
+
+    // then
     server.verify();
   }
 
